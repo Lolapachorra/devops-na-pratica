@@ -7,7 +7,9 @@ WORKDIR /app
 COPY package.json ./
 COPY src ./src
 
-# Segurança: roda sem root
+# Segurança: remove npm/corepack (não usados em runtime e com CVEs apontadas pelo Trivy)
+# e roda sem root
+RUN rm -rf /usr/local/lib/node_modules /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack
 USER node
 
 EXPOSE 3000
