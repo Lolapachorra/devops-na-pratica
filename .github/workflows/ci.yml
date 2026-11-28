@@ -1,4 +1,4 @@
-name: CI
+name: CI/CD
 
 on:
   push:
@@ -9,7 +9,11 @@ on:
 permissions:
   contents: read
 
+env:
+  IMAGE: ghcr.io/lolapachorra/devops-na-pratica
+
 jobs:
+  # ---------- CI ----------
   build-test:
     name: Lint e testes (Node ${{ matrix.node }})
     runs-on: ubuntu-latest
@@ -37,3 +41,66 @@ jobs:
       - run: terraform fmt -check -recursive
       - run: terraform init -backend=false -input=false
       - run: terraform validate
+
+  # ---------- CD ----------
+  docker:
+    name: Build, teste e scan da imagem Docker
+    needs: [build-test, terraform]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Build da imagem
+        run: docker build -t $IMAGE:${{ github.sha }} -t $IMAGE:latest .
+
+      - name: Teste de fumaça do container
+        run: |
+          docker run -d --name smoke -p 3000:3000 $IMAGE:${{ github.sha }}
+          for i in $(seq 1 15); do curl -fs localhost:3000/health && break; sleep 1; done
+          curl -fs localhost:3000/health
+          docker rm -f smoke
+
+      - name: Scan de vulnerabilidades (Trivy)
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+            aquasec/trivy:0.58.1 image --severity HIGH,CRITICAL --ignore-unfixed \
+            --exit-code 1 --no-progress $IMAGE:${{ github.sha }}
+
+      - name: Publicar no GitHub Container Registry
+        if: github.event_name == 'push'
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
+          docker push $IMAGE:${{ github.sha }}
+          docker push $IMAGE:latest
+
+  deploy-staging:
+    name: Deploy em homologação
+    needs: docker
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    environment: staging
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Login no registry
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
+
+      - name: Deploy com o script de containers
+        run: bash deploy/deploy.sh $IMAGE:${{ github.sha }} 3000
+
+      - name: Testes de aceitação no ambiente implantado
+        run: |
+          curl -fs localhost:3000/health
+          curl -fs -X POST localhost:3000/tasks -d '{"title":"tarefa de homologacao"}'
+          curl -fs localhost:3000/tasks | grep -q "tarefa de homologacao"
+          curl -fs localhost:3000/metrics
+
+      - name: Logs do container
+        if: always()
+        run: docker logs devops-api

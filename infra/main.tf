@@ -95,9 +95,10 @@ resource "aws_instance" "app" {
 
   user_data = <<-EOT
     #!/bin/bash
-    dnf install -y nodejs git
+    dnf install -y docker git
+    systemctl enable --now docker
     git clone ${var.repo_url} /opt/app
-    cd /opt/app && PORT=${var.app_port} nohup npm start > /var/log/app.log 2>&1 &
+    bash /opt/app/deploy/deploy.sh ${var.image} ${var.app_port}
   EOT
 
   tags = { Name = "${var.project}-app" }

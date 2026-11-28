@@ -33,3 +33,9 @@ variable "repo_url" {
   type        = string
   default     = "https://github.com/Lolapachorra/devops-na-pratica.git"
 }
+
+variable "image" {
+  description = "Imagem Docker publicada pelo pipeline de CD"
+  type        = string
+  default     = "ghcr.io/lolapachorra/devops-na-pratica:latest"
+}

@@ -4,7 +4,7 @@ const { createApp } = require('../src/app');
 
 let server, base;
 before(async () => {
-  server = createApp().listen(0);
+  server = createApp({ log: () => {} }).listen(0);
   await new Promise((r) => server.once('listening', r));
   base = `http://127.0.0.1:${server.address().port}`;
 });
@@ -29,6 +29,13 @@ test('POST /tasks cria tarefa e GET lista', async () => {
 test('POST /tasks rejeita título vazio e JSON inválido', async () => {
   assert.strictEqual((await post(JSON.stringify({ title: '' }))).status, 400);
   assert.strictEqual((await post('{nope')).status, 400);
+});
+
+test('GET /metrics expõe contadores para monitoramento', async () => {
+  const m = await (await fetch(`${base}/metrics`)).json();
+  assert.ok(m.requests > 0);
+  assert.strictEqual(m.tasks, 1);
+  assert.strictEqual(typeof m.uptime_s, 'number');
 });
 
 test('rota desconhecida retorna 404 e método inválido 405', async () => {
